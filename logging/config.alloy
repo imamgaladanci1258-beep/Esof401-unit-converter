@@ -1,0 +1,39 @@
+// Read the JSON log file of the application and send every line to Loki.
+
+local.file_match "app" {
+	path_targets = [{
+		__path__ = "/var/log/unit-converter/*.log",
+		job      = "unit-converter",
+	}]
+}
+
+loki.source.file "app" {
+	targets    = local.file_match.app.targets
+	forward_to = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+	// Take two fields out of the JSON line.
+	stage.json {
+		expressions = {level = "level", time = "time"}
+	}
+
+	// "level" has only a few values, so it is safe to use as an index label.
+	stage.labels {
+		values = {level = ""}
+	}
+
+	// Use the time written by the application, not the time of reading.
+	stage.timestamp {
+		source = "time"
+		format = "RFC3339Nano"
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

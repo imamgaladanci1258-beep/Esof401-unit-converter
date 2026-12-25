@@ -1,0 +1,113 @@
+name: CI/CD - 20262022005
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Compile and lint
+        run: |
+          python -m compileall -q app
+          ruff check --line-length 110 .
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -v
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Starts the whole stack, sends traffic, checks every tool and saves screenshots.
+  observe:
+    needs: package
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a random Grafana password for this run
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "GRAFANA_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Generate traffic
+        run: python3 scripts/generate_traffic.py --seconds 90
+      - name: Check that metrics and logs arrived
+        run: python3 scripts/check_stack.py
+      - name: Take screenshots
+        run: |
+          pip install playwright==1.47.0
+          python3 -m playwright install --with-deps chromium
+          python3 scripts/take_screenshots.py
+          docker compose ps > evidence/docker-compose-ps.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence
+          path: evidence/
+      - name: Publish the screenshots on the "evidence" branch
+        run: |
+          cd evidence
+          git init -q -b evidence
+          git add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -qm "Evidence from run ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" evidence
+      - name: Show container logs if something failed
+        if: failure()
+        run: docker compose logs --tail 60
