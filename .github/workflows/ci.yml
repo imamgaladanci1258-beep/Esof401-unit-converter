@@ -90,9 +90,12 @@ jobs:
         run: python3 scripts/generate_traffic.py --seconds 90
       - name: Check that metrics and logs arrived
         run: python3 scripts/check_stack.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: Take screenshots
         run: |
-          pip install playwright==1.47.0
+          pip install playwright==1.55.0
           python3 -m playwright install --with-deps chromium
           python3 scripts/take_screenshots.py
           docker compose ps > evidence/docker-compose-ps.txt

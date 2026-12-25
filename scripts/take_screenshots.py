@@ -7,7 +7,7 @@ import urllib.parse
 from playwright.sync_api import Error, sync_playwright
 
 GRAFANA = "http://localhost:3000"
-DASHBOARD = f"{GRAFANA}/d/esof401-unit-converter?from=now-5m&to=now&kiosk"
+DASHBOARD = f"{GRAFANA}/d/esof401-unit-converter?from=now-5m&to=now"
 OUT = pathlib.Path("evidence")
 OUT.mkdir(exist_ok=True)
 
@@ -33,7 +33,7 @@ PAGES = {
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page = browser.new_page(viewport={"width": 1440, "height": 1100})
     if "GRAFANA_ADMIN_PASSWORD" in os.environ:
         page.request.post(f"{GRAFANA}/login", data={
             "user": "admin", "password": os.environ["GRAFANA_ADMIN_PASSWORD"]})
