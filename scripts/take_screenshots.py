@@ -33,14 +33,18 @@ PAGES = {
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-    page = browser.new_page(viewport={"width": 1440, "height": 1100})
+    # Without a fixed locale, headless Chromium can report one that Grafana cannot parse.
+    page = browser.new_page(viewport={"width": 1440, "height": 1100}, locale="en-US")
+    page.on("pageerror", lambda error: print("  page error:", str(error)[:300]))
     if "GRAFANA_ADMIN_PASSWORD" in os.environ:
         page.request.post(f"{GRAFANA}/login", data={
             "user": "admin", "password": os.environ["GRAFANA_ADMIN_PASSWORD"]})
     for name, url in PAGES.items():
         try:
             page.goto(url, wait_until="load", timeout=30000)
-            page.wait_for_timeout(6000)
+            if url.startswith(GRAFANA):
+                page.wait_for_selector("main, [data-testid*='panel']", timeout=60000)
+            page.wait_for_timeout(7000)
             page.screenshot(path=OUT / f"{name}.png")
             print("saved", name)
         except Error as error:  # one failed page must not lose the others
